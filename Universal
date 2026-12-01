@@ -17622,25 +17622,26 @@ pcall(function()
 		NetworkActive = true,
 		AutoSwitchEnabled = true,
 		PhysicsRepRootActive = true,
+		PhysicsRepRootConn = nil,
 		HiddenPropertyConn = nil,
 		NetworkConn = nil,
-		PhysicsRepRootConn = nil,
 		CharacterConn = nil,
+		WatcherRunning = false,
+		SupportEnabled = false,
 		ActiveMode = "Unified",
 		LastNotifyTime = 0,
 		NotifyCooldown = 6,
 		SaveFile = "SwatSupport.json",
 		StatusLabel = nil,
-		-- [FIX] Contadores de falhas por propriedade, limite de falhas, falhas consecutivas globais e último resultado
 		FailCount = {},
 		MaxPropertyFails = 30,
 		AllFailedStreak = 0,
 		AllFailedNotifyThreshold = 30,
-		LastResults = {
-			RepRoot = {},
-			Hidden = {},
-			Network = {},
-		},
+		LastResults = { RepRoot = {}, Hidden = {}, Network = {} },
+		LastActivityTime = 0,
+		IdleTimeout = 1.5,
+		LastRootPosition = nil,
+		LastRootVelocity = 0,
 	}
 
 	local function getRootPart(character)
@@ -17660,24 +17661,19 @@ pcall(function()
 			setter = sethiddenproperty or _G.sethiddenproperty
 			if not setter and type(getfenv) == "function" then
 				local env = getfenv(0)
-				if type(env) == "table" then
-					setter = env.sethiddenproperty
-				end
+				if type(env) == "table" then setter = env.sethiddenproperty end
 			end
 		end)
 		return setter
 	end
 
-	-- [FIX] Busca gethiddenproperty em globais / _G / getfenv para verificar leitura de volta
 	local function getHiddenGetter()
 		local getter = nil
 		pcall(function()
 			getter = gethiddenproperty or _G.gethiddenproperty
 			if not getter and type(getfenv) == "function" then
 				local env = getfenv(0)
-				if type(env) == "table" then
-					getter = env.gethiddenproperty
-				end
+				if type(env) == "table" then getter = env.gethiddenproperty end
 			end
 		end)
 		return getter
@@ -17689,69 +17685,42 @@ pcall(function()
 			handleClass = InstanceHandle or _G.InstanceHandle
 			if not handleClass and type(getfenv) == "function" then
 				local env = getfenv(0)
-				if type(env) == "table" then
-					handleClass = env.InstanceHandle
-				end
+				if type(env) == "table" then handleClass = env.InstanceHandle end
 			end
 		end)
 		return handleClass
 	end
 
-	-- [FIX] Compara valor lido por gethiddenproperty com o esperado (incluindo InstanceHandle / raw)
 	local function valuesMatch(actual, expected)
-		if actual == expected then
-			return true
-		end
+		if actual == expected then return true end
 		if type(actual) == "userdata" and type(expected) == "userdata" then
-			local ok, eq = pcall(function()
-				return actual == expected
-			end)
-			if ok and eq then
-				return true
-			end
+			local ok, eq = pcall(function() return actual == expected end)
+			if ok and eq then return true end
 		end
-		if type(actual) == "table" and actual.Value ~= nil then
-			return actual.Value == expected
-		end
-		if type(expected) == "table" and expected.Value ~= nil then
-			return actual == expected.Value
-		end
+		if type(actual) == "table" and actual.Value ~= nil then return actual.Value == expected end
+		if type(expected) == "table" and expected.Value ~= nil then return actual == expected.Value end
 		return false
 	end
 
-	-- [FIX] trySetHidden reescrito com verificação via gethiddenproperty, parâmetro opcional `verify` (default true) e FailCount por propriedade
 	local function trySetHidden(part, propertyName, value, verify)
 		local shouldVerify = (verify == nil) and true or (verify == true)
 		local failKey = tostring(propertyName)
 		local currentFails = SupportState.FailCount[failKey] or 0
-
-		if currentFails >= SupportState.MaxPropertyFails then
-			return false
-		end
+		if currentFails >= SupportState.MaxPropertyFails then return false end
 
 		local okApplied = false
 		pcall(function()
 			if not part or not part.Parent then return end
 			local setter = getHiddenSetter()
 			if type(setter) ~= "function" then return end
-
 			local ok, result = pcall(setter, part, propertyName, value)
-			if not ok or result == false then
-				return
-			end
-
+			if not ok or result == false then return end
 			if shouldVerify then
 				local getter = getHiddenGetter()
 				if type(getter) == "function" then
-					-- Limitação: se gethiddenproperty não existir no executor, confiamos no resultado do pcall/sethiddenproperty.
 					local gOk, readBack = pcall(getter, part, propertyName)
-					if gOk then
-						okApplied = valuesMatch(readBack, value)
-					else
-						okApplied = false
-					end
+					okApplied = gOk and valuesMatch(readBack, value) or false
 				else
-					-- Limitação: sem gethiddenproperty disponível, não há leitura de volta; confia no pcall do sethiddenproperty.
 					okApplied = true
 				end
 			else
@@ -17764,11 +17733,9 @@ pcall(function()
 		else
 			SupportState.FailCount[failKey] = currentFails + 1
 		end
-
 		return okApplied
 	end
 
-	-- [FIX] Reseta contadores de falhas por propriedade (usado no respawn e no Reset Support State)
 	local function resetFailCounts()
 		pcall(function()
 			SupportState.FailCount = {}
@@ -17782,9 +17749,7 @@ pcall(function()
 			local handleClass = getInstanceHandleClass()
 			if handleClass and type(handleClass.new) == "function" then
 				local ok, h = pcall(handleClass.new, target)
-				if ok and h ~= nil then
-					out = h
-				end
+				if ok and h ~= nil then out = h end
 			end
 		end)
 		return out
@@ -17793,16 +17758,9 @@ pcall(function()
 	local function notifySupport(title, desc, kind, force)
 		pcall(function()
 			local now = tick()
-			if not force and (now - SupportState.LastNotifyTime) < SupportState.NotifyCooldown then
-				return
-			end
+			if not force and (now - SupportState.LastNotifyTime) < SupportState.NotifyCooldown then return end
 			SupportState.LastNotifyTime = now
-			Window:Notify({
-				Title = title,
-				Description = desc,
-				Duration = 3,
-				Type = kind or "info",
-			})
+			Window:Notify({ Title = title, Description = desc, Duration = 3, Type = kind or "info" })
 		end)
 	end
 
@@ -17810,46 +17768,31 @@ pcall(function()
 		return type(isfile) == "function" and type(readfile) == "function" and type(writefile) == "function"
 	end
 
-	-- [FIX] Formata o relatório visual de propriedades ativas/falhas para o StatusLabel
 	local function formatResultsSummary()
 		local parts = {}
 		pcall(function()
 			local rep = SupportState.LastResults.RepRoot or {}
 			local net = SupportState.LastResults.Network or {}
-
-			local function mark(flag)
-				return flag and "✔" or "✘"
-			end
-
-			local repStr = string.format(
-				"Part%s Ref%s Inst%s Assembly%s Name%s",
-				mark(rep.Part),
-				mark(rep.RefH or rep.Ref),
-				mark(rep.InstH or rep.Inst),
-				mark(rep.Assembly),
-				mark(rep.Name)
-			)
+			local function mark(flag) return flag and "OK" or "X" end
+			local repStr = string.format("Part%s Ref%s Inst%s Assembly%s Name%s",
+				mark(rep.Part), mark(rep.RefH or rep.Ref), mark(rep.InstH or rep.Inst), mark(rep.Assembly), mark(rep.Name))
 			local netStr = string.format("Owner%s", mark(net.Active))
 			table.insert(parts, "RepRoot: " .. repStr)
 			table.insert(parts, "Net: " .. netStr)
 		end)
-		if #parts == 0 then
-			return "RepRoot: - | Net: -"
-		end
+		if #parts == 0 then return "RepRoot: - | Net: -" end
 		return table.concat(parts, " | ")
 	end
 
 	local function refreshStatusLabel()
 		pcall(function()
 			if not SupportState.StatusLabel then return end
-			local text = string.format(
-				"RepRoot: %s | Hidden: %s | Net: %s | Mode: %s | %s",
+			local text = string.format("Active: %s | RepRoot: %s | Hidden: %s | Net: %s | Mode: %s | %s",
+				SupportState.SupportEnabled and "ON" or "OFF",
 				SupportState.PhysicsRepRootActive and "ON" or "OFF",
 				SupportState.HiddenPropertyActive and "ON" or "OFF",
 				SupportState.NetworkActive and "ON" or "OFF",
-				SupportState.ActiveMode,
-				formatResultsSummary()
-			)
+				SupportState.ActiveMode, formatResultsSummary())
 			if type(SupportState.StatusLabel.Set) == "function" then
 				SupportState.StatusLabel:Set(text)
 			elseif type(SupportState.StatusLabel.SetText) == "function" then
@@ -17887,7 +17830,6 @@ pcall(function()
 		end)
 	end
 
-	-- [FIX] Executa TODAS as camadas sem curto-circuito por `or`, acumulando resultados e registrando em SupportState.LastResults
 	local function runUnifiedSupport(Part, TargetPart)
 		local applied = false
 		pcall(function()
@@ -17899,9 +17841,7 @@ pcall(function()
 					if target:IsA("BasePart") and Part ~= target then
 						local offset = WeldOffset or CFrame.new()
 						Part.CFrame = target.CFrame * offset
-						if WeldVelocity then
-							Part.AssemblyLinearVelocity = WeldVelocity
-						end
+						if WeldVelocity then Part.AssemblyLinearVelocity = WeldVelocity end
 						Part.AssemblyAngularVelocity = Vector3.zero
 					end
 				end)
@@ -17911,7 +17851,6 @@ pcall(function()
 			if SupportState.PhysicsRepRootActive then
 				local handleTarget = makeHandle(target)
 				local assemblyTarget = target.AssemblyRootPart or target
-
 				repResults.Part = trySetHidden(Part, "PhysicsRepRootPart", target, true)
 				repResults.RefH = trySetHidden(Part, "PhysicsRepRootRef", handleTarget, true)
 				repResults.Ref = trySetHidden(Part, "PhysicsRepRootRef", target, true)
@@ -17919,16 +17858,9 @@ pcall(function()
 				repResults.Inst = trySetHidden(Part, "PhysicsRepRootInstance", target, true)
 				repResults.Assembly = trySetHidden(Part, "PhysicsRepRootAssembly", assemblyTarget, true)
 				repResults.Name = trySetHidden(Part, "PhysicsRepRootPartName", target.Name, true)
-
 				local okRep = false
-				for _, v in pairs(repResults) do
-					if v then
-						okRep = true
-					end
-				end
-				if okRep then
-					applied = true
-				end
+				for _, v in pairs(repResults) do if v then okRep = true end end
+				if okRep then applied = true end
 			end
 			SupportState.LastResults.RepRoot = repResults
 
@@ -17946,66 +17878,33 @@ pcall(function()
 				hiddenResults.CollisionGroup = trySetHidden(Part, "CollisionGroup", "Default", true)
 				hiddenResults.NetworkIsSleeping = trySetHidden(Part, "NetworkIsSleeping", false, true)
 				hiddenResults.CustomPhysicalProperties = trySetHidden(Part, "CustomPhysicalProperties", PhysicalProperties.new(1, 0.3, 0.5), true)
-
 				local okHidden = false
-				for _, v in pairs(hiddenResults) do
-					if v then
-						okHidden = true
-					end
-				end
-				if okHidden then
-					applied = true
-				end
+				for _, v in pairs(hiddenResults) do if v then okHidden = true end end
+				if okHidden then applied = true end
 			end
 			SupportState.LastResults.Hidden = hiddenResults
 
-			-- [FIX] Network testado explicitamente com pcall sem usar `or` para mascarar falhas
-			local netResults = {
-				Local = false,
-				Auto = false,
-				NilOwner = false,
-				Active = false,
-			}
+			local netResults = { Local = false, Auto = false, NilOwner = false, Active = false }
 			if SupportState.NetworkActive and Part:IsA("BasePart") then
-				local okLocal, errLocal = pcall(function()
-					Part:SetNetworkOwner(LocalPlayer)
-				end)
-				if okLocal and not errLocal then
-					netResults.Local = true
-					netResults.Active = true
-					applied = true
+				local okLocal = pcall(function() Part:SetNetworkOwner(LocalPlayer) end)
+				if okLocal then
+					netResults.Local = true; netResults.Active = true; applied = true
 				else
-					local okAuto, errAuto = pcall(function()
-						Part:SetNetworkOwnershipAuto()
-					end)
-					if okAuto and not errAuto then
-						netResults.Auto = true
-						netResults.Active = true
-						applied = true
+					local okAuto = pcall(function() Part:SetNetworkOwnershipAuto() end)
+					if okAuto then
+						netResults.Auto = true; netResults.Active = true; applied = true
 					else
-						local okNil, errNil = pcall(function()
-							Part:SetNetworkOwner(nil)
-						end)
-						if okNil and not errNil then
-							netResults.NilOwner = true
-							netResults.Active = true
-							applied = true
-						end
+						local okNil = pcall(function() Part:SetNetworkOwner(nil) end)
+						if okNil then netResults.NilOwner = true; netResults.Active = true; applied = true end
 					end
 				end
 			end
 			SupportState.LastResults.Network = netResults
 
-			-- [FIX] Rastreia falhas consecutivas em todos os grupos e notifica com force=true após N frames
 			if not applied then
 				SupportState.AllFailedStreak = (SupportState.AllFailedStreak or 0) + 1
 				if SupportState.AllFailedStreak >= SupportState.AllFailedNotifyThreshold then
-					notifySupport(
-						"Support Failed",
-						"All methods failed — protection is OFF",
-						"warning",
-						true
-					)
+					notifySupport("Support Failed", "All methods failed - protection is OFF", "warning", true)
 					SupportState.AllFailedStreak = 0
 				end
 			else
@@ -18031,9 +17930,7 @@ pcall(function()
 			pcall(function()
 				if Part:IsA("BasePart") then
 					Part:SetNetworkOwnershipAuto()
-					if Part.Anchored then
-						Part.Anchored = false
-					end
+					if Part.Anchored then Part.Anchored = false end
 				end
 			end)
 			detached = true
@@ -18044,8 +17941,7 @@ pcall(function()
 	local function attach(Part, TargetPart)
 		pcall(function()
 			if not Part or not Part.Parent then return end
-			local target = TargetPart or Part
-			runUnifiedSupport(Part, target)
+			runUnifiedSupport(Part, TargetPart or Part)
 		end)
 	end
 
@@ -18077,19 +17973,87 @@ pcall(function()
 
 	local function startUnifiedLoop()
 		pcall(function()
-			stopAllLoops()
-			if not (SupportState.PhysicsRepRootActive or SupportState.HiddenPropertyActive or SupportState.NetworkActive) then
-				return
-			end
+			if SupportState.SupportEnabled then return end
+			SupportState.SupportEnabled = true
 			SupportState.PhysicsRepRootConn = RunService.Heartbeat:Connect(function()
 				pcall(function()
 					local root = getRootPart(LocalPlayer.Character)
-					if root then
-						runUnifiedSupport(root, root)
-						-- [FIX] Mantém o StatusLabel atualizado com os resultados reais das camadas
-						refreshStatusLabel()
-					end
+					if root then runUnifiedSupport(root, root) end
 				end)
+			end)
+			refreshStatusLabel()
+		end)
+	end
+
+	local function disableSupport()
+		pcall(function()
+			if not SupportState.SupportEnabled then return end
+			SupportState.SupportEnabled = false
+			stopAllLoops()
+			refreshStatusLabel()
+		end)
+	end
+
+	local function detectActivity()
+		local active = false
+		pcall(function()
+			local char = LocalPlayer.Character
+			if not char then return end
+			local root = getRootPart(char)
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			if not root then return end
+
+			if hum and (hum.PlatformStand == true or hum.Sit == true) then
+				active = true
+			end
+
+			if root.Anchored == true then
+				active = true
+			end
+
+			local velocity = root.AssemblyLinearVelocity or root.Velocity
+			if velocity and velocity.Magnitude > 100 then
+				active = true
+			end
+
+			local currentPos = root.Position
+			if SupportState.LastRootPosition then
+				local delta = (currentPos - SupportState.LastRootPosition).Magnitude
+				if delta > 5 then
+					active = true
+				end
+			end
+			SupportState.LastRootPosition = currentPos
+
+			local okOwner, owner = pcall(function() return root:GetNetworkOwner() end)
+			if okOwner and owner and owner ~= LocalPlayer then
+				active = true
+			end
+		end)
+		return active
+	end
+
+	local function startWatcher()
+		pcall(function()
+			if SupportState.WatcherRunning then return end
+			SupportState.WatcherRunning = true
+			task.spawn(function()
+				while SupportState.WatcherRunning do
+					pcall(function()
+						local active = detectActivity()
+						if active then
+							SupportState.LastActivityTime = tick()
+							if not SupportState.SupportEnabled then
+								startUnifiedLoop()
+							end
+						elseif SupportState.SupportEnabled then
+							if tick() - SupportState.LastActivityTime >= SupportState.IdleTimeout then
+								disableSupport()
+							end
+						end
+					end)
+					task.wait(0.1)
+				end
 			end)
 		end)
 	end
@@ -18098,8 +18062,8 @@ pcall(function()
 		if SupportState.CharacterConn then SupportState.CharacterConn:Disconnect() SupportState.CharacterConn = nil end
 		SupportState.CharacterConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
 			pcall(function()
-				-- [FIX] Reinicia contadores de falha por propriedade a cada respawn
 				resetFailCounts()
+				SupportState.LastRootPosition = nil
 				local hum = newChar:WaitForChild("Humanoid", 5)
 				if hum then hum.PlatformStand = false hum.Sit = false end
 				local root = newChar:WaitForChild("HumanoidRootPart", 5)
@@ -18107,8 +18071,6 @@ pcall(function()
 					root.Anchored = false
 					detach(root)
 				end
-				task.wait(0.25)
-				startUnifiedLoop()
 				refreshStatusLabel()
 			end)
 		end)
@@ -18130,7 +18092,6 @@ pcall(function()
 					SupportState.PhysicsRepRootActive = Value
 					saveSupportState()
 					refreshStatusLabel()
-					startUnifiedLoop()
 				end)
 			end,
 		})
@@ -18145,7 +18106,6 @@ pcall(function()
 					SupportState.HiddenPropertyActive = Value
 					saveSupportState()
 					refreshStatusLabel()
-					startUnifiedLoop()
 				end)
 			end,
 		})
@@ -18160,7 +18120,6 @@ pcall(function()
 					SupportState.NetworkActive = Value
 					saveSupportState()
 					refreshStatusLabel()
-					startUnifiedLoop()
 				end)
 			end,
 		})
@@ -18186,12 +18145,9 @@ pcall(function()
 			Title = "Next Method Now",
 			Callback = function()
 				pcall(function()
-					-- [FIX] Executa a cadeia completa e exibe no label quais propriedades funcionaram
 					SupportState.AllFailedStreak = 0
 					local root = getRootPart(LocalPlayer.Character)
-					if root then
-						runUnifiedSupport(root, root)
-					end
+					if root then runUnifiedSupport(root, root) end
 					refreshStatusLabel()
 					notifySupport("Support Updated", formatResultsSummary(), "info", true)
 				end)
@@ -18204,7 +18160,6 @@ pcall(function()
 			Title = "Reset Support State",
 			Callback = function()
 				pcall(function()
-					-- [FIX] Limpa FailCount por propriedade ao resetar o estado
 					resetFailCounts()
 					SupportState.PhysicsRepRootActive = true
 					SupportState.HiddenPropertyActive = true
@@ -18212,9 +18167,8 @@ pcall(function()
 					SupportState.AutoSwitchEnabled = true
 					SupportState.ActiveMode = "Unified"
 					saveSupportState()
-					startUnifiedLoop()
 					refreshStatusLabel()
-					notifySupport("Support Reset", "Restored unified support and active loop.", "success", true)
+					notifySupport("Support Reset", "Restored unified support.", "success", true)
 				end)
 			end,
 		})
@@ -18222,18 +18176,17 @@ pcall(function()
 
 	pcall(function()
 		SupportState.StatusLabel = SupportTab:CreateLabel(
-			string.format(
-				"RepRoot: %s | Hidden: %s | Net: %s | Mode: %s | %s",
+			string.format("Active: %s | RepRoot: %s | Hidden: %s | Net: %s | Mode: %s | %s",
+				SupportState.SupportEnabled and "ON" or "OFF",
 				SupportState.PhysicsRepRootActive and "ON" or "OFF",
 				SupportState.HiddenPropertyActive and "ON" or "OFF",
 				SupportState.NetworkActive and "ON" or "OFF",
-				SupportState.ActiveMode,
-				formatResultsSummary()
-			)
+				SupportState.ActiveMode, formatResultsSummary())
 		)
 	end)
 
-	startUnifiedLoop()
+	startWatcher()
+	refreshStatusLabel()
 end)
 
 pcall(function()

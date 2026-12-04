@@ -218,7 +218,7 @@ pcall(function()
         end
 
         AddLabel("Delta is an executor for Android and iOS that supports sethiddenproperty, firetouchinterest, and many other functions required by this script.", Color3.fromRGB(220, 230, 245), 12, 1, 44)
-        AddLabel("Support percentage: 99% — Delta can provide more support for this script on newer versions.", Color3.fromRGB(96, 176, 255), 12, 2, 34)
+        AddLabel("Support percentage: 85% — Delta can provide more support for this script on newer versions.", Color3.fromRGB(96, 176, 255), 12, 2, 34)
         AddLabel("Android Download:", Color3.fromRGB(200, 210, 225), 12, 3, 18)
         AddLinkButton("https://deltaexploits.gg/delta-executor-android", 4)
         AddLabel("iOS Download:", Color3.fromRGB(200, 210, 225), 12, 5, 18)
@@ -8538,10 +8538,6 @@ pcall(function()
         pcall(function() loadstring(game:HttpGet("https://pastebin.com/raw/tCXuPwLJ"))() end)
     end })
     
-    ScriptsTab:CreateButton({ Title = "Prison Life", Callback = function()
-    Notify("Script", "Loading...", 2)
-    pcall(function() loadstring(game:HttpGet("https://pastebin.com/raw/9rwAjXtc"))() end)
-end })
 
     ScriptsTab:CreateButton({ Title = "Mouse Cell Phone", Callback = function()
         Notify("Script", "Loading...", 2)
@@ -8573,6 +8569,17 @@ end })
             loadstring(game:HttpGet("https://rscripts.net/raw/fling-swat07_1773695319235_g84DAQCwxo.txt",true))()
         end)
     end })
+    
+pcall(function()
+    ScriptsTab:CreateButton({
+        Title = "Prison life",
+        Callback = function()
+            pcall(function()
+                loadstring(game:HttpGet("https://pastebin.com/raw/9rwAjXtc"))()
+            end)
+        end,
+    })
+end)
 
     ScriptsTab:CreateButton({ Title = "Coordinate TP", Callback = function()
         Notify("Script", "Loading...", 2)
@@ -18159,36 +18166,36 @@ pcall(function()
     local executors = {
         {
             Name = "Codex Executor",
-            Support = "Support: sethiddenproperty ✓ | Percentage: 99%",
+            Support = "Support: sethiddenproperty ✓ | Percentage: 85%",
             Link = "https://raw.githubusercontent.com/Ahma174/Executor/refs/heads/main/Codex.txt",
         },
         {
             Name = "Delta Executor",
-            Support = "Support: sethiddenproperty ✓ | Percentage: 99%",
+            Support = "Support: sethiddenproperty ✓ | Percentage: 85%",
             Link = "https://raw.githubusercontent.com/swat07script77/Tentei-/refs/heads/main/delta",
         },
         {
             Name = "Vega X Executor",
-            Support = "Support: sethiddenproperty ✓ | Percentage: 99%",
+            Support = "Support: sethiddenproperty ✓ | Percentage: 85%",
             Link = "https://scriptblox.com/raw/Universal-Script-Vega-X-Executor-10322",
         },
         {
             Name = "Arceus X Neo V2.0",
-            Support = "Support: sethiddenproperty ✓ | Percentage: 99%",
+            Support = "Support: sethiddenproperty ✓ | Percentage: 85%",
             Link = "https://raw.githubusercontent.com/AZYsGithub/chillz-workshop/main/Arceus%20X%20V3",
+        },
+                {
+            Name = "Arceus neo v5",
+            Support = "Put test@gmail.com to use Arceus neo v5",
+            Link = "https://pastebin.com/raw/4E92F7NY",
         },
         {
             Name = "Synapse X",
-            Support = "Support: sethiddenproperty ✓ | Percentage: 98%",
+            Support = "Support: sethiddenproperty ✓ | Percentage: 85%",
             Link = "https://scriptblox.com/raw/Universal-Script-Synapse-X-Remake-236535",
         },
     }
-{
-    Name = "Arceus Neo V5",
-    Support = "Support: sethiddenproperty ✓ | Percentage: 100%",
-    Link = "https://pastebin.com/raw/4E92F7NY",
-    Warning = "Put test@gmail.com para conseguir usar Arceus Neo V5",
-},
+
     for i, exec in ipairs(executors) do
         CreateExecutorBlock(exec, i)
     end

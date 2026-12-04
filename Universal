@@ -8569,6 +8569,17 @@ pcall(function()
             loadstring(game:HttpGet("https://rscripts.net/raw/fling-swat07_1773695319235_g84DAQCwxo.txt",true))()
         end)
     end })
+    
+pcall(function()
+    ScriptsTab:CreateButton({
+        Title = "Prison life",
+        Callback = function()
+            pcall(function()
+                loadstring(game:HttpGet("https://pastebin.com/raw/9rwAjXtc"))()
+            end)
+        end,
+    })
+end)
 
     ScriptsTab:CreateButton({ Title = "Coordinate TP", Callback = function()
         Notify("Script", "Loading...", 2)
@@ -18172,6 +18183,11 @@ pcall(function()
             Name = "Arceus X Neo V2.0",
             Support = "Support: sethiddenproperty ✓ | Percentage: 85%",
             Link = "https://raw.githubusercontent.com/AZYsGithub/chillz-workshop/main/Arceus%20X%20V3",
+        },
+                {
+            Name = "Arceus neo v5",
+            Support = "Put test@gmail.com to use Arceus neo v5",
+            Link = "https://pastebin.com/raw/4E92F7NY",
         },
         {
             Name = "Synapse X",

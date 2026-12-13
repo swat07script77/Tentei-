@@ -4140,9 +4140,6 @@ do
 end
 local AntiTab = Window:CreateTab("Anti", "shield")
 
---- ============================================================
--- ANTI FLING (com salvamento de colisões)
--- ============================================================
 pcall(function()
     local antiFlingConn = nil
     local savedCollisions = {}
@@ -4212,9 +4209,7 @@ pcall(function()
         end,
     })
 end)
--- ============================================================
--- ANTI FLING BYPASS (só mortos)
--- ============================================================
+
 pcall(function()
     local bypassActive = false
     local bypassConn = nil
@@ -4250,12 +4245,9 @@ pcall(function()
     local function ApplyCollision(character)
         if not character then return end
         local hum = character:FindFirstChildOfClass("Humanoid")
-
-        -- ✅ Só aplica se estiver MORTO (Health <= 0 ou sem Humanoid)
         local isDead = (not hum) or (hum.Health <= 0)
 
         if isDead then
-            -- Aplica colisão falsa
             for _, v in ipairs(character:GetChildren()) do
                 if v:IsA("BasePart") then
                     SaveCollision(v)
@@ -4277,7 +4269,6 @@ pcall(function()
                 end
             end
         else
-            -- ✅ Vivo → restaura o que foi salvo (caso tenha acabado de reviver)
             for _, v in ipairs(character:GetChildren()) do
                 if v:IsA("BasePart") then RestorePart(v) end
             end
@@ -4334,7 +4325,6 @@ pcall(function()
         Default = false,
         Callback = function(Value)
             bypassActive = Value
-
             if bypassConn then bypassConn:Disconnect(); bypassConn = nil end
             bypassLastRun = 0
 
@@ -4366,27 +4356,64 @@ pcall(function()
         end,
     })
 end)
--- ============================================================
--- ANTI SIT
--- ============================================================
 pcall(function()
-    local antiSitActive = false
+    local active = false
+    local conn = nil
+    local charAddedConn = nil
+
+    local function checkAntiSit()
+        pcall(function()
+            local myChar = LocalPlayer.Character
+            local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+            if not myHum then return end
+
+            if active and not (_G.BlockBypass or _G.BlockBypassSit) then
+                myHum.Sit = false
+                myHum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+                if myHum.SeatPart then
+                    myHum.SeatPart = nil
+                end
+            else
+                myHum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+            end
+        end)
+    end
+
+    local function bindChar(char)
+        if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
+        if not char then return end
+        local hum = char:WaitForChild("Humanoid", 5)
+        if not hum then return end
+        checkAntiSit()
+    end
+
     AntiTab:CreateToggle({
         Title = "Anti Sit",
         Default = false,
         Callback = function(Value)
-            antiSitActive = Value
-            if not Value then return end
-            task.spawn(function()
-                while antiSitActive do
-                    local char = LocalPlayer.Character
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    if hum then
-                        hum.Sit = false
-                        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
-                    end
-                    task.wait(0.1)
+            active = Value
+            if conn then conn:Disconnect(); conn = nil end
+            if not Value then
+                local char = LocalPlayer.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum then
+                    pcall(function()
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+                    end)
                 end
+                return
+            end
+
+            local char = LocalPlayer.Character
+            if char then bindChar(char) end
+
+            charAddedConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+                if active then bindChar(newChar) end
+            end)
+
+            conn = RunService.Heartbeat:Connect(function()
+                if not active then return end
+                checkAntiSit()
             end)
         end,
     })
@@ -4638,13 +4665,10 @@ pcall(function()
     })
 end)
 
--- ============================================================
--- ANTI VOID (simples - FallenPartsDestroyHeight = -math.huge)
--- ============================================================
 pcall(function()
     local DEFAULT_FALL = workspace.FallenPartsDestroyHeight
     AntiTab:CreateToggle({
-        Title = "Anti Void",
+        Title = "Anti Void FallenPartsDestroyHeight",
         Default = false,
         Callback = function(state)
             if state then
@@ -4656,6 +4680,103 @@ pcall(function()
                     workspace.FallenPartsDestroyHeight = DEFAULT_FALL
                 end)
             end
+        end,
+    })
+end)
+
+pcall(function()
+    local active = false
+    local conn = nil
+    local charAddedConn = nil
+    local safeCFrame = nil
+    local safePos = nil
+    local lastY = nil
+    local voidY = nil
+
+    local function stop()
+        active = false
+        if conn then conn:Disconnect(); conn = nil end
+        if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
+        safeCFrame = nil
+        safePos = nil
+        lastY = nil
+        voidY = nil
+    end
+
+    local function updateVoid()
+        voidY = workspace.FallenPartsDestroyHeight
+    end
+
+    local function bindChar(char)
+        safeCFrame = nil
+        safePos = nil
+        lastY = nil
+        if not char then return end
+        local root = char:WaitForChild("HumanoidRootPart", 5)
+        if not root then return end
+        safeCFrame = root.CFrame
+        safePos = root.Position
+        lastY = root.Position.Y
+    end
+
+    AntiTab:CreateToggle({
+        Title = "Anti Void",
+        Default = false,
+        Callback = function(Value)
+            if not Value then stop() return end
+            active = true
+            updateVoid()
+            local char = LocalPlayer.Character
+            if char then bindChar(char) end
+
+            charAddedConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+                if active then bindChar(newChar) end
+            end)
+
+            conn = RunService.Heartbeat:Connect(function()
+                if not active then return end
+                local curChar = LocalPlayer.Character
+                if not curChar then return end
+                local root = curChar:FindFirstChild("HumanoidRootPart")
+                local hum = curChar:FindFirstChildOfClass("Humanoid")
+                if not root or not hum or hum.Health <= 0 then return end
+
+                local pos = root.Position
+                local vel = root.AssemblyLinearVelocity
+
+                if not voidY then updateVoid() end
+                if not voidY then voidY = -500 end
+
+                if not safePos then
+                    safeCFrame = root.CFrame
+                    safePos = pos
+                    lastY = pos.Y
+                    return
+                end
+
+                local nearVoid = (pos.Y - voidY) < 100
+                local falling = vel.Y < -20
+
+                if falling and nearVoid then
+                    pcall(function()
+                        root.CFrame = safeCFrame
+                        root.Velocity = Vector3.zero
+                        root.RotVelocity = Vector3.zero
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+                    end)
+                    return
+                end
+
+                if pos.Y > voidY + 200 then
+                    if lastY and pos.Y > lastY - 5 then
+                        safeCFrame = root.CFrame
+                        safePos = pos
+                    end
+                end
+
+                lastY = pos.Y
+            end)
         end,
     })
 end)
@@ -4878,6 +4999,7 @@ pcall(function()
         end,
     })
 end)
+
 -- ============================================================
 -- GOD MODE
 -- ============================================================

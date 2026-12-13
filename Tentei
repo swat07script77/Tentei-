@@ -4686,22 +4686,31 @@ end)
 
 pcall(function()
     local active = false
-    local conn = nil
+    local monitorConn = nil
+    local alignConn = nil
     local charAddedConn = nil
     local alignPos = nil
     local alignOri = nil
     local attachment = nil
     local targetY = nil
+    local holding = false
 
     local FORCA = 9e9
+    local TOLERANCIA = 30
 
-    local function stop()
-        active = false
-        if conn then conn:Disconnect(); conn = nil end
-        if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
+    local function destroyAlign()
+        holding = false
+        if alignConn then alignConn:Disconnect(); alignConn = nil end
         if alignPos then alignPos:Destroy(); alignPos = nil end
         if alignOri then alignOri:Destroy(); alignOri = nil end
         if attachment then attachment:Destroy(); attachment = nil end
+    end
+
+    local function stop()
+        active = false
+        if monitorConn then monitorConn:Disconnect(); monitorConn = nil end
+        if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
+        destroyAlign()
         targetY = nil
     end
 
@@ -4714,10 +4723,10 @@ pcall(function()
         end
     end
 
-    local function enable(root)
-        if active then return end
+    local function enableHold(root)
+        if holding then return end
+        holding = true
         if not targetY then calculateTargetY() end
-        active = true
         attachment = Instance.new("Attachment")
         attachment.Parent = root
 
@@ -4737,14 +4746,11 @@ pcall(function()
         alignOri.Responsiveness = 200
         alignOri.Parent = root
 
-        conn = RunService.Stepped:Connect(function()
-            if not active then return end
-            local curChar = LocalPlayer.Character
-            if not curChar then return end
-            local curRoot = curChar:FindFirstChild("HumanoidRootPart")
-            if not curRoot or not curRoot.Parent then return end
-            if not alignPos or not alignPos.Parent then return end
-            if not targetY then calculateTargetY() end
+        alignConn = RunService.Stepped:Connect(function()
+            if not holding then return end
+            if not alignPos or not alignPos.Parent then destroyAlign(); return end
+            local curRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if not curRoot then destroyAlign(); return end
             alignPos.Position = Vector3.new(curRoot.Position.X, targetY, curRoot.Position.Z)
         end)
     end
@@ -4754,24 +4760,36 @@ pcall(function()
         Default = false,
         Callback = function(Value)
             if not Value then stop() return end
+            active = true
             calculateTargetY()
-            local char = LocalPlayer.Character
-            if not char then return end
-            local root = char:FindFirstChild("HumanoidRootPart")
-            if not root then return end
-            enable(root)
 
-            charAddedConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+            monitorConn = RunService.Stepped:Connect(function()
                 if not active then return end
-                local newRoot = newChar:WaitForChild("HumanoidRootPart", 5)
-                if not newRoot then return end
-                if alignPos then alignPos:Destroy(); alignPos = nil end
-                if alignOri then alignOri:Destroy(); alignOri = nil end
-                if attachment then attachment:Destroy(); attachment = nil end
-                if conn then conn:Disconnect(); conn = nil end
-                active = false
+                local char = LocalPlayer.Character
+                if not char then destroyAlign(); return end
+                local root = char:FindFirstChild("HumanoidRootPart")
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if not root or not hum or hum.Health <= 0 then destroyAlign(); return end
+                if not targetY then calculateTargetY() end
+
+                local height = root.Position.Y
+                local velY = root.AssemblyLinearVelocity.Y
+                local perto = math.abs(height - targetY) <= TOLERANCIA
+                local vaiPassar = velY < -10 and height > targetY and (height + velY * (1/60)) <= targetY + TOLERANCIA
+
+                if not holding and (perto or vaiPassar) then
+                    enableHold(root)
+                end
+
+                if holding and height > targetY + TOLERANCIA * 2 then
+                    destroyAlign()
+                end
+            end)
+
+            charAddedConn = LocalPlayer.CharacterAdded:Connect(function()
+                if not active then return end
+                destroyAlign()
                 calculateTargetY()
-                enable(newRoot)
             end)
         end,
     })

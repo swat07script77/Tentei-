@@ -4139,7 +4139,6 @@ do
     })
 end
 local AntiTab = Window:CreateTab("Anti", "shield")
-
 pcall(function()
     local antiFlingConn = nil
     local savedCollisions = {}
@@ -4868,7 +4867,6 @@ pcall(function()
         end,
     })
 end)
-
 -- ============================================================
 -- GOD MODE
 -- ============================================================

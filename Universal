@@ -4688,35 +4688,61 @@ pcall(function()
     local active = false
     local conn = nil
     local charAddedConn = nil
-    local safeCFrame = nil
-    local safePos = nil
-    local lastY = nil
-    local voidY = nil
+    local alignPos = nil
+    local alignOri = nil
+    local attachment = nil
+    local targetY = nil
+    local holding = false
+
+    local FORCA = 9e9
+    local TOLERANCIA = 8
+
+    local function destroyAlign()
+        holding = false
+        if alignPos then alignPos:Destroy(); alignPos = nil end
+        if alignOri then alignOri:Destroy(); alignOri = nil end
+        if attachment then attachment:Destroy(); attachment = nil end
+    end
 
     local function stop()
         active = false
         if conn then conn:Disconnect(); conn = nil end
         if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
-        safeCFrame = nil
-        safePos = nil
-        lastY = nil
-        voidY = nil
+        destroyAlign()
+        targetY = nil
     end
 
-    local function updateVoid()
-        voidY = workspace.FallenPartsDestroyHeight
+    local function calculateTargetY()
+        local fallen = workspace.FallenPartsDestroyHeight
+        if fallen and fallen < 0 then
+            targetY = fallen + 10
+        else
+            targetY = -490
+        end
     end
 
-    local function bindChar(char)
-        safeCFrame = nil
-        safePos = nil
-        lastY = nil
-        if not char then return end
-        local root = char:WaitForChild("HumanoidRootPart", 5)
-        if not root then return end
-        safeCFrame = root.CFrame
-        safePos = root.Position
-        lastY = root.Position.Y
+    local function enableHold(root)
+        if holding then return end
+        holding = true
+        if not targetY then calculateTargetY() end
+        attachment = Instance.new("Attachment")
+        attachment.Parent = root
+
+        alignPos = Instance.new("AlignPosition")
+        alignPos.Attachment0 = attachment
+        alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
+        alignPos.Position = Vector3.new(root.Position.X, targetY, root.Position.Z)
+        alignPos.MaxForce = FORCA
+        alignPos.Responsiveness = 200
+        alignPos.ApplyAtCenterOfMass = true
+        alignPos.Parent = root
+
+        alignOri = Instance.new("AlignOrientation")
+        alignOri.Attachment0 = attachment
+        alignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        alignOri.MaxTorque = FORCA
+        alignOri.Responsiveness = 200
+        alignOri.Parent = root
     end
 
     AntiTab:CreateToggle({
@@ -4725,57 +4751,52 @@ pcall(function()
         Callback = function(Value)
             if not Value then stop() return end
             active = true
-            updateVoid()
-            local char = LocalPlayer.Character
-            if char then bindChar(char) end
+            calculateTargetY()
 
-            charAddedConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
-                if active then bindChar(newChar) end
+            local char = LocalPlayer.Character
+            if char then
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if root then
+                    local height = root.Position.Y
+                    local velY = root.AssemblyLinearVelocity.Y
+                    local perto = math.abs(height - targetY) <= TOLERANCIA
+                    local vaiPassar = velY < -10 and height > targetY and (height + velY * (1/60)) <= targetY + TOLERANCIA
+                    if perto or vaiPassar then enableHold(root) end
+                end
+            end
+
+            charAddedConn = LocalPlayer.CharacterAdded:Connect(function()
+                if not active then return end
+                destroyAlign()
+                calculateTargetY()
             end)
 
-            conn = RunService.Heartbeat:Connect(function()
+            conn = RunService.Stepped:Connect(function()
                 if not active then return end
                 local curChar = LocalPlayer.Character
-                if not curChar then return end
+                if not curChar then destroyAlign(); return end
                 local root = curChar:FindFirstChild("HumanoidRootPart")
                 local hum = curChar:FindFirstChildOfClass("Humanoid")
-                if not root or not hum or hum.Health <= 0 then return end
+                if not root or not hum or hum.Health <= 0 then destroyAlign(); return end
+                if not targetY then calculateTargetY() end
 
-                local pos = root.Position
-                local vel = root.AssemblyLinearVelocity
-
-                if not voidY then updateVoid() end
-                if not voidY then voidY = -500 end
-
-                if not safePos then
-                    safeCFrame = root.CFrame
-                    safePos = pos
-                    lastY = pos.Y
-                    return
-                end
-
-                local nearVoid = (pos.Y - voidY) < 100
-                local falling = vel.Y < -20
-
-                if falling and nearVoid then
-                    pcall(function()
-                        root.CFrame = safeCFrame
-                        root.Velocity = Vector3.zero
-                        root.RotVelocity = Vector3.zero
-                        root.AssemblyLinearVelocity = Vector3.zero
-                        root.AssemblyAngularVelocity = Vector3.zero
-                    end)
-                    return
-                end
-
-                if pos.Y > voidY + 200 then
-                    if lastY and pos.Y > lastY - 5 then
-                        safeCFrame = root.CFrame
-                        safePos = pos
+                if holding then
+                    if not alignPos or not alignPos.Parent then destroyAlign(); return end
+                    alignPos.Position = Vector3.new(root.Position.X, targetY, root.Position.Z)
+                    if root.Position.Y > targetY + TOLERANCIA * 2 then
+                        destroyAlign()
                     end
+                    return
                 end
 
-                lastY = pos.Y
+                local height = root.Position.Y
+                local velY = root.AssemblyLinearVelocity.Y
+                local perto = math.abs(height - targetY) <= TOLERANCIA
+                local vaiPassar = velY < -10 and height > targetY and (height + velY * (1/60)) <= targetY + TOLERANCIA
+
+                if perto or vaiPassar then
+                    enableHold(root)
+                end
             end)
         end,
     })

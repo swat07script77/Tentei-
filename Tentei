@@ -4921,17 +4921,33 @@ pcall(function()
     pcall(function()
     local active = false
     local conn = nil
-    local forcedReturnConn = nil
-    local lastCFrame = nil
-    local lastPosition = nil
+    local charAddedConn = nil
+    local ourCFrame = nil
+    local lastOurCFrame = nil
+    local lastServerPos = nil
     local ignoreUntil = 0
+    local lastHeartbeatPos = nil
 
     local function stop()
         active = false
         if conn then conn:Disconnect(); conn = nil end
-        if forcedReturnConn then forcedReturnConn:Disconnect(); forcedReturnConn = nil end
-        lastCFrame = nil
-        lastPosition = nil
+        if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
+        ourCFrame = nil
+        lastOurCFrame = nil
+        lastServerPos = nil
+        lastHeartbeatPos = nil
+    end
+
+    local function onChar(char)
+        if not char then return end
+        local root = char:WaitForChild("HumanoidRootPart", 5)
+        if not root then return end
+        ourCFrame = root.CFrame
+        lastOurCFrame = root.CFrame
+        lastServerPos = root.Position
+        lastHeartbeatPos = root.Position
+        ignoreUntil = tick() + 1
+        pcall(function() root:SetNetworkOwner(LocalPlayer) end)
     end
 
     BlockTab:CreateToggle({
@@ -4940,23 +4956,12 @@ pcall(function()
         Callback = function(Value)
             if not Value then stop() return end
             active = true
-            local char = LocalPlayer.Character
-            if char then
-                local root = char:FindFirstChild("HumanoidRootPart")
-                if root then
-                    lastCFrame = root.CFrame
-                    lastPosition = root.Position
-                end
-            end
 
-            forcedReturnConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
-                if not active then return end
-                local root = newChar:WaitForChild("HumanoidRootPart", 5)
-                if root then
-                    lastCFrame = root.CFrame
-                    lastPosition = root.Position
-                    ignoreUntil = tick() + 2
-                end
+            local char = LocalPlayer.Character
+            if char then onChar(char) end
+
+            charAddedConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+                if active then onChar(newChar) end
             end)
 
             conn = RunService.Heartbeat:Connect(function()
@@ -4971,41 +4976,46 @@ pcall(function()
 
                 local now = tick()
                 local currentPos = curRoot.Position
+                local currentCFrame = curRoot.CFrame
 
-                if lastPosition then
-                    local delta = (currentPos - lastPosition).Magnitude
-
-                    if now < ignoreUntil then
-                        lastPosition = currentPos
-                        lastCFrame = curRoot.CFrame
-                        return
-                    end
-
-                    if delta > 5 and delta < 40 then
-                        pcall(function()
-                            curRoot.CFrame = lastCFrame
-                            curRoot.Velocity = Vector3.zero
-                            curRoot.RotVelocity = Vector3.zero
-                            curRoot.AssemblyLinearVelocity = Vector3.zero
-                            curRoot.AssemblyAngularVelocity = Vector3.zero
-                        end)
-                        return
-                    end
-
-                    if delta >= 40 then
-                        lastPosition = currentPos
-                        lastCFrame = curRoot.CFrame
-                        ignoreUntil = now + 0.35
-                    end
-                else
-                    lastPosition = currentPos
-                    lastCFrame = curRoot.CFrame
+                if now < ignoreUntil then
+                    ourCFrame = currentCFrame
+                    lastOurCFrame = currentCFrame
+                    lastServerPos = currentPos
+                    lastHeartbeatPos = currentPos
+                    return
                 end
+
+                if lastHeartbeatPos then
+                    local naturalMove = (currentPos - lastHeartbeatPos).Magnitude
+
+                    if naturalMove > 30 then
+                        local expectedFromOurCFrame = lastOurCFrame and (currentPos - lastOurCFrame.Position).Magnitude or naturalMove
+                        if expectedFromOurCFrame > 30 then
+                            pcall(function()
+                                curRoot.CFrame = ourCFrame
+                                curRoot.Velocity = Vector3.zero
+                                curRoot.RotVelocity = Vector3.zero
+                                curRoot.AssemblyLinearVelocity = Vector3.zero
+                                curRoot.AssemblyAngularVelocity = Vector3.zero
+                            end)
+                            return
+                        else
+                            ourCFrame = currentCFrame
+                            lastOurCFrame = currentCFrame
+                        end
+                    else
+                        ourCFrame = currentCFrame
+                        lastOurCFrame = currentCFrame
+                    end
+                end
+
+                lastHeartbeatPos = currentPos
+                lastServerPos = currentPos
             end)
         end,
     })
 end)
-
     pcall(function()
         local active = false
         local conn = nil

@@ -4356,27 +4356,65 @@ pcall(function()
         end,
     })
 end)
--- ============================================================
--- ANTI SIT
--- ============================================================
 pcall(function()
-    local antiSitActive = false
-    AntiTab:CreateToggle({
+    local active = false
+    local conn = nil
+    local charAddedConn = nil
+    local lastStateEnabled = nil
+
+    local function checkAntiSit()
+        pcall(function()
+            local myChar = LocalPlayer.Character
+            local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+            if not myHum then return end
+
+            if active and not (_G.BlockBypass or _G.BlockBypassSit) then
+                myHum.Sit = false
+                myHum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+                if myHum.SeatPart then
+                    myHum.SeatPart = nil
+                end
+            else
+                myHum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+            end
+        end)
+    end
+
+    local function bindChar(char)
+        if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
+        if not char then return end
+        local hum = char:WaitForChild("Humanoid", 5)
+        if not hum then return end
+        checkAntiSit()
+    end
+
+    BlockTab:CreateToggle({
         Title = "Anti Sit",
         Default = false,
         Callback = function(Value)
-            antiSitActive = Value
-            if not Value then return end
-            task.spawn(function()
-                while antiSitActive do
-                    local char = LocalPlayer.Character
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    if hum then
-                        hum.Sit = false
-                        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
-                    end
-                    task.wait(0.1)
+            active = Value
+            if conn then conn:Disconnect(); conn = nil end
+            if not Value then
+                local char = LocalPlayer.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if hum then
+                    pcall(function()
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+                    end)
                 end
+                return
+            end
+
+            local char = LocalPlayer.Character
+            if char then bindChar(char) end
+
+            charAddedConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+                if active then bindChar(newChar) end
+            end)
+
+            conn = RunService.Heartbeat:Connect(function()
+                if not active then return end
+                checkAntiSit()
             end)
         end,
     })
@@ -4881,43 +4919,92 @@ pcall(function()
     if not _G.BlockBypassJump then _G.BlockBypassJump = false end
 
     pcall(function()
-        local active = false
-        local conn = nil
-        local lastCFrame = nil
-        BlockTab:CreateToggle({
-            Title = "Block Anti TP",
-            Default = false,
-            Callback = function(Value)
-                active = Value
-                if conn then conn:Disconnect(); conn = nil end
-                lastCFrame = nil
-                if not Value then return end
-                local char = LocalPlayer.Character
-                if char then
-                    local root = char:FindFirstChild("HumanoidRootPart")
-                    if root then lastCFrame = root.CFrame end
+    local active = false
+    local conn = nil
+    local forcedReturnConn = nil
+    local lastCFrame = nil
+    local lastPosition = nil
+    local ignoreUntil = 0
+
+    local function stop()
+        active = false
+        if conn then conn:Disconnect(); conn = nil end
+        if forcedReturnConn then forcedReturnConn:Disconnect(); forcedReturnConn = nil end
+        lastCFrame = nil
+        lastPosition = nil
+    end
+
+    BlockTab:CreateToggle({
+        Title = "Block Anti TP",
+        Default = false,
+        Callback = function(Value)
+            if not Value then stop() return end
+            active = true
+            local char = LocalPlayer.Character
+            if char then
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if root then
+                    lastCFrame = root.CFrame
+                    lastPosition = root.Position
                 end
-                conn = RunService.Heartbeat:Connect(function()
-                    if not active then return end
-                    if _G.BlockBypass then return end
-                    local curChar = LocalPlayer.Character
-                    if not curChar then return end
-                    local curRoot = curChar:FindFirstChild("HumanoidRootPart")
-                    if not curRoot then return end
-                    local hum = curChar:FindFirstChildOfClass("Humanoid")
-                    if hum and hum.Health <= 0 then return end
-                    if lastCFrame then
-                        local moved = (curRoot.Position - lastCFrame.Position).Magnitude
-                        if moved > 50 then
-                            lastCFrame = curRoot.CFrame
-                        end
-                    else
+            end
+
+            forcedReturnConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+                if not active then return end
+                local root = newChar:WaitForChild("HumanoidRootPart", 5)
+                if root then
+                    lastCFrame = root.CFrame
+                    lastPosition = root.Position
+                    ignoreUntil = tick() + 2
+                end
+            end)
+
+            conn = RunService.Heartbeat:Connect(function()
+                if not active then return end
+                if _G.BlockBypass then return end
+                local curChar = LocalPlayer.Character
+                if not curChar then return end
+                local curRoot = curChar:FindFirstChild("HumanoidRootPart")
+                if not curRoot then return end
+                local hum = curChar:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health <= 0 then return end
+
+                local now = tick()
+                local currentPos = curRoot.Position
+
+                if lastPosition then
+                    local delta = (currentPos - lastPosition).Magnitude
+
+                    if now < ignoreUntil then
+                        lastPosition = currentPos
                         lastCFrame = curRoot.CFrame
+                        return
                     end
-                end)
-            end,
-        })
-    end)
+
+                    if delta > 5 and delta < 40 then
+                        pcall(function()
+                            curRoot.CFrame = lastCFrame
+                            curRoot.Velocity = Vector3.zero
+                            curRoot.RotVelocity = Vector3.zero
+                            curRoot.AssemblyLinearVelocity = Vector3.zero
+                            curRoot.AssemblyAngularVelocity = Vector3.zero
+                        end)
+                        return
+                    end
+
+                    if delta >= 40 then
+                        lastPosition = currentPos
+                        lastCFrame = curRoot.CFrame
+                        ignoreUntil = now + 0.35
+                    end
+                else
+                    lastPosition = currentPos
+                    lastCFrame = curRoot.CFrame
+                end
+            end)
+        end,
+    })
+end)
 
     pcall(function()
         local active = false

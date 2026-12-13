@@ -4866,7 +4866,6 @@ pcall(function()
             end
         end,
     })
-end)
 pcall(function()
     local BlockTab = Window:CreateTab("Block", "shield-off")
 
@@ -4882,13 +4881,20 @@ pcall(function()
     pcall(function()
         local active = false
         local conn = nil
+        local lastCFrame = nil
         BlockTab:CreateToggle({
             Title = "Block Anti TP",
             Default = false,
             Callback = function(Value)
                 active = Value
                 if conn then conn:Disconnect(); conn = nil end
+                lastCFrame = nil
                 if not Value then return end
+                local char = LocalPlayer.Character
+                if char then
+                    local root = char:FindFirstChild("HumanoidRootPart")
+                    if root then lastCFrame = root.CFrame end
+                end
                 conn = RunService.Heartbeat:Connect(function()
                     if not active then return end
                     if _G.BlockBypass then return end
@@ -4898,10 +4904,14 @@ pcall(function()
                     if not curRoot then return end
                     local hum = curChar:FindFirstChildOfClass("Humanoid")
                     if hum and hum.Health <= 0 then return end
-                    pcall(function()
-                        curRoot.Velocity = Vector3.zero
-                        curRoot.RotVelocity = Vector3.zero
-                    end)
+                    if lastCFrame then
+                        local moved = (curRoot.Position - lastCFrame.Position).Magnitude
+                        if moved > 50 then
+                            lastCFrame = curRoot.CFrame
+                        end
+                    else
+                        lastCFrame = curRoot.CFrame
+                    end
                 end)
             end,
         })

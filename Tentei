@@ -4666,93 +4666,38 @@ pcall(function()
 end)
 
 pcall(function()
-    local DEFAULT_FALL = workspace.FallenPartsDestroyHeight
-    AntiTab:CreateToggle({
-        Title = "Anti Void FallenPartsDestroyHeight",
-        Default = false,
-        Callback = function(state)
-            if state then
-                pcall(function()
-                    workspace.FallenPartsDestroyHeight = -9e6
-                end)
-            else
-                pcall(function()
-                    workspace.FallenPartsDestroyHeight = DEFAULT_FALL
-                end)
-            end
-        end,
-    })
-end)
-
-pcall(function()
     local active = false
-    local monitorConn = nil
-    local alignConn = nil
+    local conn = nil
     local charAddedConn = nil
-    local alignPos = nil
-    local alignOri = nil
-    local attachment = nil
-    local targetY = nil
-    local holding = false
-
-    local FORCA = 9e9
-    local TOLERANCIA = 30
-
-    local function destroyAlign()
-        holding = false
-        if alignConn then alignConn:Disconnect(); alignConn = nil end
-        if alignPos then alignPos:Destroy(); alignPos = nil end
-        if alignOri then alignOri:Destroy(); alignOri = nil end
-        if attachment then attachment:Destroy(); attachment = nil end
-    end
+    local safeCFrame = nil
+    local safePos = nil
+    local lastY = nil
+    local voidY = nil
 
     local function stop()
         active = false
-        if monitorConn then monitorConn:Disconnect(); monitorConn = nil end
+        if conn then conn:Disconnect(); conn = nil end
         if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
-        destroyAlign()
-        targetY = nil
+        safeCFrame = nil
+        safePos = nil
+        lastY = nil
+        voidY = nil
     end
 
-    local function calculateTargetY()
-        local fallen = workspace.FallenPartsDestroyHeight
-        if fallen and fallen < 0 then
-            targetY = fallen + 10
-        else
-            targetY = -490
-        end
+    local function updateVoid()
+        voidY = workspace.FallenPartsDestroyHeight
     end
 
-    local function enableHold(root)
-        if holding then return end
-        holding = true
-        if not targetY then calculateTargetY() end
-        attachment = Instance.new("Attachment")
-        attachment.Parent = root
-
-        alignPos = Instance.new("AlignPosition")
-        alignPos.Attachment0 = attachment
-        alignPos.Mode = Enum.PositionAlignmentMode.OneAttachment
-        alignPos.Position = Vector3.new(root.Position.X, targetY, root.Position.Z)
-        alignPos.MaxForce = FORCA
-        alignPos.Responsiveness = 200
-        alignPos.ApplyAtCenterOfMass = true
-        alignPos.Parent = root
-
-        alignOri = Instance.new("AlignOrientation")
-        alignOri.Attachment0 = attachment
-        alignOri.Mode = Enum.OrientationAlignmentMode.OneAttachment
-        alignOri.MaxTorque = FORCA
-        alignOri.Responsiveness = 200
-        alignOri.Parent = root
-
-        alignConn = RunService.Stepped:Connect(function()
-            if not holding then return end
-            if not alignPos or not alignPos.Parent then destroyAlign(); return end
-            local curRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if not curRoot then destroyAlign(); return end
-            alignPos.Position = Vector3.new(curRoot.Position.X, targetY, curRoot.Position.Z)
-        end)
+    local function bindChar(char)
+        safeCFrame = nil
+        safePos = nil
+        lastY = nil
+        if not char then return end
+        local root = char:WaitForChild("HumanoidRootPart", 5)
+        if not root then return end
+        safeCFrame = root.CFrame
+        safePos = root.Position
+        lastY = root.Position.Y
     end
 
     AntiTab:CreateToggle({
@@ -4761,35 +4706,57 @@ pcall(function()
         Callback = function(Value)
             if not Value then stop() return end
             active = true
-            calculateTargetY()
+            updateVoid()
+            local char = LocalPlayer.Character
+            if char then bindChar(char) end
 
-            monitorConn = RunService.Stepped:Connect(function()
-                if not active then return end
-                local char = LocalPlayer.Character
-                if not char then destroyAlign(); return end
-                local root = char:FindFirstChild("HumanoidRootPart")
-                local hum = char:FindFirstChildOfClass("Humanoid")
-                if not root or not hum or hum.Health <= 0 then destroyAlign(); return end
-                if not targetY then calculateTargetY() end
-
-                local height = root.Position.Y
-                local velY = root.AssemblyLinearVelocity.Y
-                local perto = math.abs(height - targetY) <= TOLERANCIA
-                local vaiPassar = velY < -10 and height > targetY and (height + velY * (1/60)) <= targetY + TOLERANCIA
-
-                if not holding and (perto or vaiPassar) then
-                    enableHold(root)
-                end
-
-                if holding and height > targetY + TOLERANCIA * 2 then
-                    destroyAlign()
-                end
+            charAddedConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+                if active then bindChar(newChar) end
             end)
 
-            charAddedConn = LocalPlayer.CharacterAdded:Connect(function()
+            conn = RunService.Heartbeat:Connect(function()
                 if not active then return end
-                destroyAlign()
-                calculateTargetY()
+                local curChar = LocalPlayer.Character
+                if not curChar then return end
+                local root = curChar:FindFirstChild("HumanoidRootPart")
+                local hum = curChar:FindFirstChildOfClass("Humanoid")
+                if not root or not hum or hum.Health <= 0 then return end
+
+                local pos = root.Position
+                local vel = root.AssemblyLinearVelocity
+
+                if not voidY then updateVoid() end
+                if not voidY then voidY = -500 end
+
+                if not safePos then
+                    safeCFrame = root.CFrame
+                    safePos = pos
+                    lastY = pos.Y
+                    return
+                end
+
+                local nearVoid = (pos.Y - voidY) < 100
+                local falling = vel.Y < -20
+
+                if falling and nearVoid then
+                    pcall(function()
+                        root.CFrame = safeCFrame
+                        root.Velocity = Vector3.zero
+                        root.RotVelocity = Vector3.zero
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+                    end)
+                    return
+                end
+
+                if pos.Y > voidY + 200 then
+                    if lastY and pos.Y > lastY - 5 then
+                        safeCFrame = root.CFrame
+                        safePos = pos
+                    end
+                end
+
+                lastY = pos.Y
             end)
         end,
     })

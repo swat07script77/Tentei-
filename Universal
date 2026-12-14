@@ -5452,7 +5452,9 @@ do
     local UserInputService = game:GetService("UserInputService")
 
     local flyActive = false
-    local flyEnabled = false
+    local flySpeeds = 1
+    local flyNowe = false
+    local flyToken = 0
     local flyConnections = {}
     local flyBg = nil
     local flyBv = nil
@@ -5462,9 +5464,8 @@ do
     local flySpeed = 0
     local flyTis = nil
     local flyDis = nil
-    local flyCharConn = nil
 
-    local states = {
+    local flyStates = {
         Enum.HumanoidStateType.Climbing,
         Enum.HumanoidStateType.FallingDown,
         Enum.HumanoidStateType.Flying,
@@ -5483,45 +5484,70 @@ do
     }
 
     local function setStates(hum, value)
-        for _, s in ipairs(states) do
+        for _, s in ipairs(flyStates) do
             pcall(function() hum:SetStateEnabled(s, value) end)
         end
     end
 
-    local function stopFly()
-        flyActive = false
+    -- desliga o voo e deixa o personagem normal
+    local function cleanupFly(skipReset)
+        flyNowe = false
+        flyToken = flyToken + 1
         if flyTis then flyTis:Disconnect(); flyTis = nil end
         if flyDis then flyDis:Disconnect(); flyDis = nil end
         for _, conn in pairs(flyConnections) do conn:Disconnect() end
         flyConnections = {}
         if flyBg then flyBg:Destroy(); flyBg = nil end
         if flyBv then flyBv:Destroy(); flyBv = nil end
+        flyCtrl = {f = 0, b = 0, l = 0, r = 0}
+        flyLastctrl = {f = 0, b = 0, l = 0, r = 0}
+        flySpeed = 0
+
+        if skipReset then return end
 
         local char = player.Character
         if char then
             local hum = char:FindFirstChildOfClass("Humanoid")
+            local root = char:FindFirstChild("HumanoidRootPart")
+
+            -- endireita o personagem (mantem so a direcao horizontal)
+            if hum and hum.Health > 0 and root then
+                local look = root.CFrame.LookVector
+                local flat = Vector3.new(look.X, 0, look.Z)
+                if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
+                root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+                root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+                root.CFrame = CFrame.lookAt(root.Position, root.Position + flat.Unit)
+            end
+
             if hum then
+                -- devolve a velocidade normal das animacoes
+                for _, v in pairs(hum:GetPlayingAnimationTracks()) do v:AdjustSpeed(1) end
                 hum.PlatformStand = false
                 setStates(hum, true)
-                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-                hum:ChangeState(Enum.HumanoidStateType.Running)
+                if hum.Health > 0 then
+                    hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                end
             end
             local animate = char:FindFirstChild("Animate")
             if animate then animate.Disabled = false end
         end
-        flyCtrl = {f = 0, b = 0, l = 0, r = 0}
-        flyLastctrl = {f = 0, b = 0, l = 0, r = 0}
-        flySpeed = 0
+    end
+
+    local function stopFly()
+        flyActive = false
+        cleanupFly(false)
     end
 
     local function startFly()
-        if flyActive then return end
+        if flyNowe == true then return end
         local char = player.Character
         if not char then return end
         local hum = char:FindFirstChildOfClass("Humanoid")
         if not hum or hum.Health <= 0 then return end
 
-        -- confere a peça ANTES de mexer no personagem
+        -- confere a peca ANTES de mexer no personagem
         local bodyPart
         if hum.RigType == Enum.HumanoidRigType.R6 then
             bodyPart = char:FindFirstChild("Torso")
@@ -5531,7 +5557,18 @@ do
         bodyPart = bodyPart or char:FindFirstChild("HumanoidRootPart")
         if not bodyPart then return end
 
-        flyActive = true
+        flyNowe = true
+        flyToken = flyToken + 1
+        local myToken = flyToken
+
+        task.spawn(function()
+            local hb = RunService.Heartbeat
+            while flyNowe and flyToken == myToken and hb:Wait() and char.Parent and hum.Parent do
+                if flyNowe and flyToken == myToken and hum.MoveDirection.Magnitude > 0 then
+                    char:TranslateBy(hum.MoveDirection * flySpeeds)
+                end
+            end
+        end)
 
         local animate = char:FindFirstChild("Animate")
         if animate then animate.Disabled = true end
@@ -5542,94 +5579,71 @@ do
 
         flyCtrl = {f = 0, b = 0, l = 0, r = 0}
         flyLastctrl = {f = 0, b = 0, l = 0, r = 0}
+        flyMaxspeed = 50
         flySpeed = 0
 
         if flyBg then flyBg:Destroy() end
         if flyBv then flyBv:Destroy() end
 
-        flyBg = Instance.new("BodyGyro")
+        flyBg = Instance.new("BodyGyro", bodyPart)
         flyBg.P = 9e4
-        flyBg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-        flyBg.CFrame = bodyPart.CFrame
-        flyBg.Parent = bodyPart
+        flyBg.maxTorque = Vector3.new(9e9, 9e9, 9e9)
+        flyBg.cframe = bodyPart.CFrame
 
-        flyBv = Instance.new("BodyVelocity")
-        flyBv.Velocity = Vector3.new(0, 0.1, 0)
-        flyBv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-        flyBv.Parent = bodyPart
+        flyBv = Instance.new("BodyVelocity", bodyPart)
+        flyBv.velocity = Vector3.new(0, 0.1, 0)
+        flyBv.maxForce = Vector3.new(9e9, 9e9, 9e9)
 
-        local flyConnection = RunService.RenderStepped:Connect(function(dt)
-            if not flyActive then return end
+        local flyConnection = RunService.RenderStepped:Connect(function()
+            if not flyNowe then return end
             local curChar = player.Character
-            if not curChar then return end
-            local curHum = curChar:FindFirstChildOfClass("Humanoid")
+            local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
             if not curHum or curHum.Health <= 0 then return end
             if not flyBv or not flyBv.Parent or not flyBg or not flyBg.Parent then return end
 
-            local cam = workspace.CurrentCamera
-            local md = curHum.MoveDirection
-            flyCtrl = {f = 0, b = 0, l = 0, r = 0}
-            if md.Magnitude >= 0.1 then
-                local camLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-                if camLook.Magnitude >= 0.1 then
-                    camLook = camLook.Unit
-                    local forward = md:Dot(camLook)
-                    local right = md:Dot(camLook:Cross(Vector3.new(0, 1, 0)))
-                    if forward > 0.3 then flyCtrl.f = 1
-                    elseif forward < -0.3 then flyCtrl.b = -1 end
-                    if right > 0.3 then flyCtrl.r = 1
-                    elseif right < -0.3 then flyCtrl.l = -1 end
-                end
+            if flyCtrl.l + flyCtrl.r ~= 0 or flyCtrl.f + flyCtrl.b ~= 0 then
+                flySpeed = flySpeed + 0.5 + (flySpeed / flyMaxspeed)
+                if flySpeed > flyMaxspeed then flySpeed = flyMaxspeed end
+            elseif not (flyCtrl.l + flyCtrl.r ~= 0 or flyCtrl.f + flyCtrl.b ~= 0) and flySpeed ~= 0 then
+                flySpeed = flySpeed - 1
+                if flySpeed < 0 then flySpeed = 0 end
             end
-
-            local moving = (flyCtrl.l + flyCtrl.r ~= 0) or (flyCtrl.f + flyCtrl.b ~= 0)
-
-            -- aceleração proporcional ao slider (chega rápido na velocidade máxima)
-            if moving then
-                flySpeed = math.min(flySpeed + flyMaxspeed * 3 * dt, flyMaxspeed)
-            elseif flySpeed > 0 then
-                flySpeed = math.max(flySpeed - flyMaxspeed * 4 * dt, 0)
-            end
-            if flySpeed > flyMaxspeed then flySpeed = flyMaxspeed end
-
-            if moving then
-                flyBv.Velocity = ((cam.CFrame.LookVector * (flyCtrl.f + flyCtrl.b)) +
-                    ((cam.CFrame * CFrame.new(flyCtrl.l + flyCtrl.r, (flyCtrl.f + flyCtrl.b) * 0.2, 0).Position) -
-                    cam.CFrame.Position)) * flySpeed
+            if (flyCtrl.l + flyCtrl.r) ~= 0 or (flyCtrl.f + flyCtrl.b) ~= 0 then
+                flyBv.velocity = ((workspace.CurrentCamera.CoordinateFrame.lookVector * (flyCtrl.f + flyCtrl.b)) +
+                    ((workspace.CurrentCamera.CoordinateFrame * CFrame.new(flyCtrl.l + flyCtrl.r, (flyCtrl.f + flyCtrl.b) * 0.2, 0).p) -
+                    workspace.CurrentCamera.CoordinateFrame.p)) * flySpeed
                 flyLastctrl = {f = flyCtrl.f, b = flyCtrl.b, l = flyCtrl.l, r = flyCtrl.r}
-            elseif flySpeed > 0 then
-                flyBv.Velocity = ((cam.CFrame.LookVector * (flyLastctrl.f + flyLastctrl.b)) +
-                    ((cam.CFrame * CFrame.new(flyLastctrl.l + flyLastctrl.r, (flyLastctrl.f + flyLastctrl.b) * 0.2, 0).Position) -
-                    cam.CFrame.Position)) * flySpeed
+            elseif (flyCtrl.l + flyCtrl.r) == 0 and (flyCtrl.f + flyCtrl.b) == 0 and flySpeed ~= 0 then
+                flyBv.velocity = ((workspace.CurrentCamera.CoordinateFrame.lookVector * (flyLastctrl.f + flyLastctrl.b)) +
+                    ((workspace.CurrentCamera.CoordinateFrame * CFrame.new(flyLastctrl.l + flyLastctrl.r, (flyLastctrl.f + flyLastctrl.b) * 0.2, 0).p) -
+                    workspace.CurrentCamera.CoordinateFrame.p)) * flySpeed
             else
-                flyBv.Velocity = Vector3.new(0, 0, 0)
+                flyBv.velocity = Vector3.new(0, 0, 0)
             end
-
-            flyBg.CFrame = cam.CFrame * CFrame.Angles(-math.rad((flyCtrl.f + flyCtrl.b) * 50 * flySpeed / flyMaxspeed), 0, 0)
+            flyBg.cframe = workspace.CurrentCamera.CoordinateFrame * CFrame.Angles(-math.rad((flyCtrl.f + flyCtrl.b) * 50 * flySpeed / flyMaxspeed), 0, 0)
         end)
         table.insert(flyConnections, flyConnection)
 
         local inputBegan = UserInputService.InputBegan:Connect(function(input, gameProcessed)
-            if gameProcessed or not flyActive then return end
+            if gameProcessed or not flyNowe then return end
             if input.KeyCode == Enum.KeyCode.E then
-                if flyTis then flyTis:Disconnect() end
+                if flyTis then flyTis:Disconnect(); flyTis = nil end
                 flyTis = RunService.Heartbeat:Connect(function()
-                    if not flyActive then return end
+                    if not flyNowe then if flyTis then flyTis:Disconnect(); flyTis = nil end return end
                     local c = player.Character
-                    local r = c and c:FindFirstChild("HumanoidRootPart")
-                    if r then r.CFrame = r.CFrame * CFrame.new(0, 1, 0) end
+                    local root = c and c:FindFirstChild("HumanoidRootPart")
+                    if root then root.CFrame = root.CFrame * CFrame.new(0, 1, 0) end
                 end)
             elseif input.KeyCode == Enum.KeyCode.Q then
-                if flyDis then flyDis:Disconnect() end
+                if flyDis then flyDis:Disconnect(); flyDis = nil end
                 flyDis = RunService.Heartbeat:Connect(function()
-                    if not flyActive then return end
+                    if not flyNowe then if flyDis then flyDis:Disconnect(); flyDis = nil end return end
                     local c = player.Character
-                    local r = c and c:FindFirstChild("HumanoidRootPart")
-                    if r then r.CFrame = r.CFrame * CFrame.new(0, -1, 0) end
+                    local root = c and c:FindFirstChild("HumanoidRootPart")
+                    if root then root.CFrame = root.CFrame * CFrame.new(0, -1, 0) end
                 end)
             end
         end)
-        -- sem checar gameProcessed aqui, para nunca "prender" E/Q
         local inputEnded = UserInputService.InputEnded:Connect(function(input)
             if input.KeyCode == Enum.KeyCode.E then
                 if flyTis then flyTis:Disconnect(); flyTis = nil end
@@ -5641,39 +5655,50 @@ do
         table.insert(flyConnections, inputEnded)
     end
 
-    if flyCharConn then flyCharConn:Disconnect() end
-    flyCharConn = player.CharacterAdded:Connect(function(newChar)
-        if flyEnabled then
-            stopFly()
-            local hum = newChar:WaitForChild("Humanoid", 5)
-            if hum and flyEnabled then
-                task.wait(0.5)
-                if flyEnabled then startFly() end
-            end
+    -- reativa o Fly quando o personagem morre e renasce
+    player.CharacterAdded:Connect(function(newChar)
+        if not flyActive then return end
+        cleanupFly(true)
+        newChar:WaitForChild("Humanoid", 10)
+        newChar:WaitForChild("HumanoidRootPart", 10)
+        task.wait(0.5)
+        if flyActive and player.Character == newChar then
+            startFly()
+            if Notify then Notify("Fly", "Reativado", 1) end
         end
     end)
 
+    -- slider de velocidade (1 = normal)
     ExtraTab:CreateSlider({
         Title = "Fly Speed",
         Min = 1,
         Max = 500,
-        Default = 50,
-        Callback = function(Value) flyMaxspeed = Value end,
+        Default = 1,
+        Callback = function(Value)
+            flySpeeds = Value
+        end,
     })
 
     ExtraTab:CreateToggle({
         Title = "Fly",
         Default = false,
         Callback = function(value)
-            flyEnabled = value
             if value then
+                if flyActive then
+                    if Notify then Notify("Fly", "Já está ativo", 1) end
+                    return
+                end
+                flyActive = true
                 startFly()
+                if Notify then Notify("Fly", "Ativado", 2) end
             else
                 stopFly()
+                if Notify then Notify("Fly", "Desativado", 1) end
             end
         end,
     })
 end
+
 do
     if not ExtraTab then return end
 

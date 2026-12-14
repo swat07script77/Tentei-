@@ -306,7 +306,7 @@ local BOBBING_SPEED = 25
 local originalLoopCFrame = nil
 
 local FLING_FORCE = 1e16
-local FLING_ROT = 1e16
+local FLING_ROT = 90
 
 MainTab:CreateToggle({
     Title = "Kill All Loop",

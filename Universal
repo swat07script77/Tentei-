@@ -298,15 +298,13 @@ MainTab:CreateButton({
     Callback = function() RefreshTargetList() end,
 })
 
+
 local killAllLoopActive = false
 local killAllLoopConnection = nil
 local currentTargetIndex = 1
 local SWITCH_INTERVAL = 0.15
 local BOBBING_SPEED = 25
 local originalLoopCFrame = nil
-
-local FLING_FORCE = -9e9
-local FLING_ROT = 90
 
 MainTab:CreateToggle({
     Title = "Kill All Loop",
@@ -332,6 +330,8 @@ MainTab:CreateToggle({
                 if not localRoot or not localHum then return end
 
                 originalLoopCFrame = localRoot.CFrame
+                local UP_FORCE = Vector3.new(0, 1e16, 0)
+                local ROT_FORCE = Vector3.new(90, 90, 90)
                 local lastSwitch = tick()
 
                 killAllLoopConnection = RunService.Heartbeat:Connect(function()
@@ -344,6 +344,8 @@ MainTab:CreateToggle({
                         if not localRoot or not localHum then return end
 
                         localHum.PlatformStand = true
+                        localRoot.Velocity = Vector3.zero
+                        localRoot.RotVelocity = Vector3.zero
 
                         local targets = {}
                         for _, p in ipairs(Players:GetPlayers()) do
@@ -366,14 +368,15 @@ MainTab:CreateToggle({
                             local targetPos = target.hrp.Position
                             local cycle = (tick() * BOBBING_SPEED) % 1
                             local y = targetPos.Y + (math.cos(cycle * 2 * math.pi) * 0.5)
-
-                            localRoot.CFrame = CFrame.new(targetPos.X, y, targetPos.Z) * CFrame.Angles(math.rad(90), 0, 0)
-                            localRoot.Velocity = Vector3.new(0, -FLING_FORCE, 0)
-                            localRoot.RotVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-                            localRoot.AssemblyLinearVelocity = Vector3.new(0, -FLING_FORCE, 0)
-                            localRoot.AssemblyAngularVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-
-                            pcall(function() target.hrp:SetNetworkOwner(nil) end)
+                            localRoot.CFrame = CFrame.new(targetPos.X, y, targetPos.Z) * CFrame.Angles(math.rad(ROT_FORCE.X), 0, 0)
+                            localRoot.Velocity = Vector3.zero
+                            localRoot.RotVelocity = Vector3.zero
+                            localRoot.AssemblyLinearVelocity = Vector3.zero
+                            localRoot.AssemblyAngularVelocity = Vector3.zero
+                            target.hrp.Velocity = UP_FORCE
+                            target.hrp.RotVelocity = ROT_FORCE
+                            target.hrp.AssemblyLinearVelocity = UP_FORCE
+                            target.hrp.AssemblyAngularVelocity = ROT_FORCE
                             attach(localRoot, target.hrp)
                         end
                     end)
@@ -416,7 +419,8 @@ MainTab:CreateButton({
             end
 
             killAllRunning = true
-
+            local UP_FORCE = Vector3.new(0, 1e16, 0)
+            local ROT_FORCE = Vector3.new(90, 90, 90)
             local originalCFrame = root.CFrame
             local originalPlatformStand = hum.PlatformStand
             hum.PlatformStand = true
@@ -455,16 +459,17 @@ MainTab:CreateButton({
                         local targetPos = target.hrp.Position
                         local cycle = (tick() * BOBBING_SPEED) % 1
                         local y = targetPos.Y + (math.cos(cycle * 2 * math.pi) * 0.5)
-
-                        root.CFrame = CFrame.new(targetPos.X, y, targetPos.Z) * CFrame.Angles(math.rad(90), 0, 0)
-                        root.Velocity = Vector3.new(0, -FLING_FORCE, 0)
-                        root.RotVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-                        root.AssemblyLinearVelocity = Vector3.new(0, -FLING_FORCE, 0)
-                        root.AssemblyAngularVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-
-                        pcall(function() target.hrp:SetNetworkOwner(nil) end)
+                        root.CFrame = CFrame.new(targetPos.X, y, targetPos.Z) * CFrame.Angles(math.rad(ROT_FORCE.X), 0, 0)
+                        root.Velocity = Vector3.zero
+                        root.RotVelocity = Vector3.zero
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+                        target.hrp.Velocity = UP_FORCE
+                        target.hrp.RotVelocity = ROT_FORCE
+                        target.hrp.AssemblyLinearVelocity = UP_FORCE
+                        target.hrp.AssemblyAngularVelocity = ROT_FORCE
                         attach(root, target.hrp)
-                        task.wait(0.05)
+                        task.wait(0.2)
                     end
                     index = index + 1
                 end)
@@ -515,6 +520,8 @@ MainTab:CreateButton({
             local originalPlatform = hum.PlatformStand
             hum.PlatformStand = true
 
+            local UP_FORCE = Vector3.new(0, 1e16, 0)
+            local ROT_FORCE = Vector3.new(90, 90, 90)
             local startTime = tick()
             local conn
             local done = false
@@ -570,14 +577,15 @@ MainTab:CreateButton({
                     local targetPos = tRoot.Position
                     local cycle = (tick() * BOBBING_SPEED) % 1
                     local y = targetPos.Y + (math.cos(cycle * 2 * math.pi) * 0.5)
-
-                    curRoot.CFrame = CFrame.new(targetPos.X, y, targetPos.Z) * CFrame.Angles(math.rad(90), 0, 0)
-                    curRoot.Velocity = Vector3.new(0, -FLING_FORCE, 0)
-                    curRoot.RotVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-                    curRoot.AssemblyLinearVelocity = Vector3.new(0, -FLING_FORCE, 0)
-                    curRoot.AssemblyAngularVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-
-                    pcall(function() tRoot:SetNetworkOwner(nil) end)
+                    curRoot.CFrame = CFrame.new(targetPos.X, y, targetPos.Z) * CFrame.Angles(math.rad(ROT_FORCE.X), 0, 0)
+                    curRoot.Velocity = Vector3.zero
+                    curRoot.RotVelocity = Vector3.zero
+                    curRoot.AssemblyLinearVelocity = Vector3.zero
+                    curRoot.AssemblyAngularVelocity = Vector3.zero
+                    tRoot.Velocity = UP_FORCE
+                    tRoot.RotVelocity = ROT_FORCE
+                    tRoot.AssemblyLinearVelocity = UP_FORCE
+                    tRoot.AssemblyAngularVelocity = ROT_FORCE
                     attach(curRoot, tRoot)
                 end)
             end)
@@ -636,14 +644,15 @@ MainTab:CreateToggle({
                     local targetPos = tHRP.Position
                     local cycle = (tick() * BOBBING_SPEED) % 1
                     local y = targetPos.Y + (math.cos(cycle * 2 * math.pi) * 0.5)
-
                     curRoot.CFrame = CFrame.new(targetPos.X, y, targetPos.Z) * CFrame.Angles(math.rad(90), 0, 0)
-                    curRoot.Velocity = Vector3.new(0, -FLING_FORCE, 0)
-                    curRoot.RotVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-                    curRoot.AssemblyLinearVelocity = Vector3.new(0, -FLING_FORCE, 0)
-                    curRoot.AssemblyAngularVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-
-                    pcall(function() tHRP:SetNetworkOwner(nil) end)
+                    curRoot.Velocity = Vector3.zero
+                    curRoot.RotVelocity = Vector3.zero
+                    curRoot.AssemblyLinearVelocity = Vector3.zero
+                    curRoot.AssemblyAngularVelocity = Vector3.zero
+                    tHRP.Velocity = Vector3.new(0, 1e16, 0)
+                    tHRP.RotVelocity = Vector3.new(90, 90, 90)
+                    tHRP.AssemblyLinearVelocity = Vector3.new(0, 1e16, 0)
+                    tHRP.AssemblyAngularVelocity = Vector3.new(90, 90, 90)
                     attach(curRoot, tHRP)
                 end)
             end)
@@ -721,14 +730,15 @@ local function attackTarget(targetPlayer)
                 local targetPos = curHRP.Position
                 local cycle = (tick() * BOBBING_SPEED) % 1
                 local y = targetPos.Y + (math.cos(cycle * 2 * math.pi) * 0.5)
-
                 curRoot.CFrame = CFrame.new(targetPos.X, y, targetPos.Z) * CFrame.Angles(math.rad(90), 0, 0)
-                curRoot.Velocity = Vector3.new(0, -FLING_FORCE, 0)
-                curRoot.RotVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-                curRoot.AssemblyLinearVelocity = Vector3.new(0, -FLING_FORCE, 0)
-                curRoot.AssemblyAngularVelocity = Vector3.new(FLING_ROT, FLING_ROT, FLING_ROT)
-
-                pcall(function() curHRP:SetNetworkOwner(nil) end)
+                curRoot.Velocity = Vector3.zero
+                curRoot.RotVelocity = Vector3.zero
+                curRoot.AssemblyLinearVelocity = Vector3.zero
+                curRoot.AssemblyAngularVelocity = Vector3.zero
+                curHRP.Velocity = Vector3.new(0, 1e16, 0)
+                curHRP.RotVelocity = Vector3.new(90, 90, 90)
+                curHRP.AssemblyLinearVelocity = Vector3.new(0, 1e16, 0)
+                curHRP.AssemblyAngularVelocity = Vector3.new(90, 90, 90)
                 attach(curRoot, curHRP)
             end)
         end)
